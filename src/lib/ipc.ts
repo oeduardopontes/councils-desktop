@@ -28,6 +28,9 @@ export const api = {
   testApiKey: (): Promise<void> =>
     useMock ? Promise.resolve(mock.testApiKey()) : invoke<void>("test_api_key"),
 
+  listModels: (): Promise<string[]> =>
+    useMock ? Promise.resolve(mock.listModels()) : invoke<string[]>("list_gemini_models"),
+
   clearApiKey: (): Promise<void> =>
     useMock ? Promise.resolve(mock.clearApiKey()) : invoke<void>("clear_api_key"),
 

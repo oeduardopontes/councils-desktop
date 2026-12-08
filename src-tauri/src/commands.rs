@@ -89,6 +89,21 @@ pub async fn save_api_key(app: AppHandle, key: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub async fn list_gemini_models(app: AppHandle) -> AppResult<Vec<String>> {
+    let state = app.state::<AppState>();
+    if state.mock {
+        return Ok(vec![crate::db::DEFAULT_MODEL.to_string()]);
+    }
+    let key = state
+        .api_key
+        .read()
+        .map_err(|_| AppError::Message("Key lock failed.".into()))?
+        .clone()
+        .ok_or_else(|| AppError::Message("Add a Gemini API key first.".into()))?;
+    GeminiClient::list_models(&key).await
+}
+
+#[tauri::command]
 pub async fn test_api_key(app: AppHandle) -> AppResult<()> {
     let state = app.state::<AppState>();
     if state.mock {

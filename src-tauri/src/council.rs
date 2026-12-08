@@ -539,7 +539,7 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
                 let turn_delta = turn_id.clone();
                 let persona_delta = persona.id.clone();
                 client
-                    .stream_text(&system, &user, 0.72, 700, move |chunk| {
+                    .stream_text(&system, &user, 0.72, 3000, move |chunk| {
                         emit(
                             &app_delta,
                             CouncilEvent::PersonaDelta {
@@ -664,7 +664,7 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
                     let turn_delta = turn_id.clone();
                     let persona_delta = persona.id.clone();
                     client
-                        .stream_text(&system, &user, 0.6, 500, move |chunk| {
+                        .stream_text(&system, &user, 0.6, 2000, move |chunk| {
                             emit(
                                 &app_delta,
                                 CouncilEvent::RebuttalDelta {
@@ -746,13 +746,13 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
     } else {
         let (system, user) =
             build_synthesis_messages(&personas, &question, &context_text, &openings, &rebuttals);
-        match client.complete_json::<Synthesis>(&system, &user, 1800).await {
+        match client.complete_json::<Synthesis>(&system, &user, 6000).await {
             Ok(synthesis) => synthesis,
             Err(_) => {
                 let retry_user = format!(
                     "{user}\n\nReturn the JSON object only. Every field must be present."
                 );
-                client.complete_json::<Synthesis>(&system, &retry_user, 1800).await?
+                client.complete_json::<Synthesis>(&system, &retry_user, 6000).await?
             }
         }
     };

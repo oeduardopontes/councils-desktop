@@ -90,7 +90,7 @@ CREATE INDEX IF NOT EXISTS idx_replies_turn ON replies(turn_id);
 CREATE INDEX IF NOT EXISTS idx_rebuttals_turn ON rebuttals(turn_id);
 "#;
 
-pub const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+pub const DEFAULT_MODEL: &str = "gemini-3.8-flash";
 pub const COUNCIL_ID: &str = "c-long-view";
 
 fn now() -> String {
@@ -218,7 +218,16 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
 }
 
 pub fn get_model(conn: &Connection) -> AppResult<String> {
-    Ok(get_setting(conn, "gemini_model")?.unwrap_or_else(|| DEFAULT_MODEL.to_string()))
+    let model = get_setting(conn, "gemini_model")?.unwrap_or_else(|| DEFAULT_MODEL.to_string());
+    // The original desktop build defaulted to a model Google has since retired.
+    // Migrate it silently rather than making the first question fail with a 404.
+    if matches!(
+        model.as_str(),
+        "gemini-2.5-flash" | "gemini-2.0-flash" | "gemini-1.5-flash"
+    ) {
+        return Ok(DEFAULT_MODEL.to_string());
+    }
+    Ok(model)
 }
 
 pub fn set_model(conn: &Connection, model: &str) -> AppResult<()> {
@@ -483,6 +492,15 @@ mod tests {
         assert_eq!(council.personas.len(), 3);
         assert!(council.personas.iter().any(|persona| persona.name == "Ada Lovelace"));
         assert_eq!(get_personas(&conn).expect("personas").len(), 3);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn migrates_the_retired_desktop_default_model() {
+        let (path, conn) = temp_db();
+        set_setting(&conn, "gemini_model", "gemini-2.5-flash").expect("setting");
+        assert_eq!(get_model(&conn).expect("model"), DEFAULT_MODEL);
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

@@ -28,6 +28,45 @@ impl GeminiClient {
         })
     }
 
+    pub async fn list_models(api_key: &str) -> AppResult<Vec<String>> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()?;
+        let response = http
+            .get(format!("{BASE}/models?pageSize=200"))
+            .header(KEY_HEADER, api_key)
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(api_error(status, &body));
+        }
+        let value: Value = response.json().await?;
+        let mut models = Vec::new();
+        if let Some(items) = value.get("models").and_then(Value::as_array) {
+            for item in items {
+                let supports_generate = item
+                    .get("supportedGenerationMethods")
+                    .and_then(Value::as_array)
+                    .map(|methods| methods.iter().any(|method| method.as_str() == Some("generateContent")))
+                    .unwrap_or(false);
+                if !supports_generate {
+                    continue;
+                }
+                if let Some(name) = item.get("name").and_then(Value::as_str) {
+                    models.push(name.trim_start_matches("models/").to_string());
+                }
+            }
+        }
+        models.sort();
+        models.dedup();
+        if models.is_empty() {
+            return message("Gemini did not report any text models for this key.");
+        }
+        Ok(models)
+    }
+
     pub async fn test_key(api_key: &str) -> AppResult<()> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
@@ -59,10 +98,7 @@ impl GeminiClient {
         let body = json!({
             "systemInstruction": { "parts": [{ "text": system }] },
             "contents": [{ "role": "user", "parts": [{ "text": user }] }],
-            "generationConfig": {
-                "temperature": temperature,
-                "maxOutputTokens": max_tokens
-            }
+            "generationConfig": self.generation_config(temperature, max_tokens, false)
         });
 
         let response = self
@@ -115,9 +151,25 @@ impl GeminiClient {
         }
 
         if full.trim().is_empty() {
-            return message("Gemini returned an empty response.");
+            return message(
+                "Gemini returned no text. The model may have spent its output budget thinking; try again or choose another model.",
+            );
         }
         Ok(full)
+    }
+
+    fn generation_config(&self, temperature: f32, max_tokens: u32, json_mode: bool) -> Value {
+        let mut config = json!({
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens
+        });
+        if json_mode {
+            config["responseMimeType"] = Value::String("application/json".into());
+        }
+        // Gemini 3.x and 4.x think by default, and thinking tokens count against
+        // maxOutputTokens. We leave thinking at the model default and keep the
+        // output budgets generous enough for the reasoning plus the answer.
+        config
     }
 
     pub async fn complete_json<T: DeserializeOwned>(
@@ -129,11 +181,7 @@ impl GeminiClient {
         let body = json!({
             "systemInstruction": { "parts": [{ "text": system }] },
             "contents": [{ "role": "user", "parts": [{ "text": user }] }],
-            "generationConfig": {
-                "temperature": 0.2,
-                "maxOutputTokens": max_tokens,
-                "responseMimeType": "application/json"
-            }
+            "generationConfig": self.generation_config(0.2, max_tokens, true)
         });
 
         let response = self
@@ -223,9 +271,17 @@ fn stream_error(value: &Value) -> Option<AppError> {
         .and_then(Value::as_str)
     {
         if reason != "STOP" {
-            return Some(AppError::Message(format!(
-                "Gemini stopped early ({reason})."
-            )));
+            match reason {
+                // The text we already have is still usable; the caller can show a
+                // partial answer rather than replacing it with an error card.
+                "MAX_TOKENS" => return None,
+                "SAFETY" | "RECITATION" | "BLOCKLIST" | "PROHIBITED_CONTENT" | "SPII" => {
+                    return Some(AppError::Message(format!(
+                        "Gemini stopped the response ({reason})."
+                    )));
+                }
+                _ => return Some(AppError::Message(format!("Gemini stopped early ({reason})."))),
+            }
         }
     }
     None

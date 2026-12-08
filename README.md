@@ -17,7 +17,7 @@ This is the native counterpart to the [Councils web app](https://github.com/oedu
   3. a synthesis with consensus, fault lines, **what moved**, the sharpest objection, recommendation, next actions, and open questions.
 - Follow-up questions in the same session.
 - Local history that survives quit and relaunch.
-- Settings for name, key, model, and the data folder.
+- Settings for name, key, model (with model discovery), and the data folder.
 
 Everything is local except the calls to Gemini. There is no telemetry.
 

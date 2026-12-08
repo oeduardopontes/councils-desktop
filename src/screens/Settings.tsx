@@ -17,6 +17,7 @@ export function Settings({
   const [displayName, setDisplayName] = useState(name);
   const [model, setModel] = useState("");
   const [key, setKey] = useState("");
+  const [models, setModels] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -85,6 +86,25 @@ export function Settings({
       await api.clearApiKey();
       setSettings(await api.getSettings());
       setMessage("Key removed from Keychain.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function findModels() {
+    setBusy("models");
+    setError("");
+    setMessage("");
+    try {
+      const found = await api.listModels();
+      setModels(found);
+      if (!found.includes(model)) {
+        const flash = found.find((item) => item.includes("flash")) ?? found[0];
+        if (flash) setModel(flash);
+      }
+      setMessage(`${found.length} models available to this key. Pick one, then save.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -196,12 +216,24 @@ export function Settings({
                 className="field font-mono text-[12.5px]"
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
-                placeholder="gemini-2.5-flash"
+                placeholder="gemini-3.8-flash"
+                list="gemini-models"
               />
+              <datalist id="gemini-models">
+                {models.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+              <button type="button" className="btn btn-quiet shrink-0" onClick={() => void findModels()} disabled={busy === "models"}>
+                {busy === "models" ? "Finding…" : "Find models"}
+              </button>
               <button type="button" className="btn btn-quiet shrink-0" onClick={() => void saveModel()} disabled={busy === "model"}>
                 {busy === "model" ? "Saving…" : "Save model"}
               </button>
             </div>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+              Model ids change. Use “Find models” to see what this API key can actually call.
+            </p>
           </div>
         </section>
 

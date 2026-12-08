@@ -23,7 +23,7 @@ const council: Council = {
 
 let profile: Profile | null = null;
 const sessions = new Map<string, SessionDetail>();
-let model = "gemini-2.5-flash";
+let model = "gemini-3.8-flash";
 let handler: ((event: CouncilEvent) => void) | null = null;
 
 function uid(): string {
@@ -176,6 +176,10 @@ export const mock = {
   },
 
   testApiKey(): void {},
+
+  listModels(): string[] {
+    return [model, "gemini-3.8-flash", "gemini-3.5-flash"];
+  },
 
   clearApiKey(): void {
     profile = null;

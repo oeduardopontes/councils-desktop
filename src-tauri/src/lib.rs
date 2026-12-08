@@ -32,6 +32,7 @@ pub fn run() {
             commands::save_profile,
             commands::save_api_key,
             commands::test_api_key,
+            commands::list_gemini_models,
             commands::clear_api_key,
             commands::create_session,
             commands::create_turn,
