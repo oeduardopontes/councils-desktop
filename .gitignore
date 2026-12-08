@@ -1,0 +1,12 @@
+node_modules
+dist
+.cargo
+.rustup
+src-tauri/target
+.DS_Store
+*.log
+.env
+.env.local
+.data*
+artifacts
+src-tauri/gen/schemas
