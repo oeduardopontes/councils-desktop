@@ -4,7 +4,7 @@ use crate::council;
 use crate::db;
 use crate::error::{message, AppError, AppResult};
 use crate::gemini::GeminiClient;
-use crate::keychain;
+use crate::secrets;
 use crate::models::{
     Bootstrap, CreatedTurn, Persona, Profile, SessionDetail, SessionSummary, SettingsView,
 };
@@ -80,7 +80,7 @@ pub async fn save_api_key(app: AppHandle, key: String) -> AppResult<()> {
     if !state.mock {
         GeminiClient::test_key(clean).await?;
     }
-    keychain::save(clean)?;
+    secrets::save(&state.data_dir, clean)?;
     *state
         .api_key
         .write()
@@ -120,8 +120,8 @@ pub async fn test_api_key(app: AppHandle) -> AppResult<()> {
 
 #[tauri::command]
 pub fn clear_api_key(app: AppHandle) -> AppResult<()> {
-    keychain::delete()?;
     let state = app.state::<AppState>();
+    secrets::delete(&state.data_dir)?;
     *state
         .api_key
         .write()

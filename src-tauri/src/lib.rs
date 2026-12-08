@@ -3,7 +3,7 @@ mod council;
 mod db;
 mod error;
 mod gemini;
-mod keychain;
+mod secrets;
 mod models;
 mod seed;
 #[cfg(debug_assertions)]

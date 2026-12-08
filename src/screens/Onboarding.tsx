@@ -56,7 +56,7 @@ export function Onboarding({ bootstrap, onDone }: { bootstrap: Bootstrap; onDone
             The point is not consensus. It is the objection you would not have raised yourself.
           </blockquote>
           <p className="mt-8 border-t border-paper/15 pt-5 text-[13px] leading-relaxed text-paper/65">
-            Everything stays on this Mac. Your key lives in Keychain. Your sessions live in a local
+            Everything stays on this Mac. Your key lives in a private file. Your sessions live in a local
             SQLite file.
           </p>
         </div>
@@ -116,7 +116,7 @@ export function Onboarding({ bootstrap, onDone }: { bootstrap: Bootstrap; onDone
                 autoComplete="off"
               />
               <span className="mt-1.5 block text-[12px] leading-snug text-muted">
-                Stored in macOS Keychain, never in the app database.
+                Stored in a user-only file on this Mac. No Keychain prompts.
               </span>
             </label>
 

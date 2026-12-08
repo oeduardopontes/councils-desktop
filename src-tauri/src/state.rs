@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 use tokio::task::AbortHandle;
 
 use crate::error::{AppResult, AppError};
-use crate::{db, gemini, keychain};
+use crate::{db, gemini, secrets};
 
 pub struct AppState {
     pub db: Mutex<Connection>,
@@ -29,7 +29,7 @@ impl AppState {
         std::fs::create_dir_all(&data_dir)?;
         let connection = db::open(&data_dir.join("councils.db"))?;
 
-        let mut api_key = keychain::get();
+        let mut api_key = secrets::get(&data_dir);
         if api_key.is_none() && cfg!(debug_assertions) {
             api_key = std::env::var("GEMINI_API_KEY")
                 .ok()

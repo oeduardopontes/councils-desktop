@@ -9,7 +9,7 @@ This is the native counterpart to the [Councils web app](https://github.com/oedu
 ## What this build does
 
 - First run: asks for your name and a **Gemini API key**. No email, password, or registration.
-- Validates the key, then stores it in **macOS Keychain** — never in the SQLite database.
+- Validates the key, then stores it in a **user-only (0600) key file** — never in the SQLite database.
 - Opens **The Long View**: Marcus Aurelius, Ada Lovelace, and Niccolò Machiavelli.
 - Ask a question and watch:
   1. three openings stream in parallel,
@@ -135,7 +135,7 @@ src-tauri/src/
   seed.rs + personas.json
   gemini.rs              streaming + JSON mode
   council.rs             prompts, parallel rounds, synthesis
-  keychain.rs            macOS Keychain
+  secrets.rs             private key file (0600)
   commands.rs            Tauri command surface
   state.rs               SQLite + key + running tasks
 ```
@@ -148,10 +148,12 @@ src-tauri/src/
 ## Data and privacy
 
 - Profile, sessions, turns, replies, rebuttals, and syntheses live in one SQLite file.
-- The Gemini key lives in Keychain under service `com.councils.desktop`.
+- The Gemini key lives in `gemini.key` inside the app data folder, readable only by your user (mode `0600`).
 - The only network destination is `generativelanguage.googleapis.com`.
 - No analytics, crash reporting, or update pings.
 - Replies are rendered as plain text, never HTML.
+
+**Why not Keychain?** Early builds stored the key in macOS Keychain. Because the app is unsigned/ad-hoc signed, macOS could not reliably remember the permission and prompted for the login keychain password on launch. For the unsigned build, the key is a user-only file instead; when the app is properly signed, moving it back to Keychain is a small change.
 
 ## License
 

@@ -16,9 +16,6 @@ pub enum AppError {
 
     #[error("File error: {0}")]
     Io(#[from] std::io::Error),
-
-    #[error("Keychain error: {0}")]
-    Keychain(#[from] keyring::Error),
 }
 
 impl Serialize for AppError {

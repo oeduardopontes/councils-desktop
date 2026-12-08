@@ -56,7 +56,7 @@ export function Settings({
       await api.saveApiKey(key.trim());
       setKey("");
       setSettings(await api.getSettings());
-      setMessage("Key validated and saved to Keychain.");
+      setMessage("Key validated and saved locally.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -85,7 +85,7 @@ export function Settings({
     try {
       await api.clearApiKey();
       setSettings(await api.getSettings());
-      setMessage("Key removed from Keychain.");
+      setMessage("Key removed.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -141,7 +141,7 @@ export function Settings({
         <p className="label">The engine room</p>
         <h1 className="display mt-3 text-[46px] md:text-[54px]">Your local setup.</h1>
         <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-muted">
-          The key stays in Keychain. The sessions stay in a SQLite file on this Mac.
+          The key stays in a private local file. The sessions stay in a SQLite file on this Mac.
         </p>
 
         {message ? (
@@ -175,7 +175,7 @@ export function Settings({
             <div>
               <h2 className="text-[15px] font-medium">Gemini</h2>
               <p className="mt-1 text-[13px] text-muted">
-                One key, stored in macOS Keychain. Model can be changed independently.
+                One key, stored in a user-only file in the app data folder. Model can be changed independently.
               </p>
             </div>
             <span className={`label ${settings?.has_key ? "!text-agree" : "!text-dissent"}`}>
