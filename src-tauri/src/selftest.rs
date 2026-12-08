@@ -43,7 +43,7 @@ async fn run_inner(app: AppHandle) -> AppResult<serde_json::Value> {
     if let Some(window) = app.get_webview_window("main") {
         let session_id = created.session_id.clone();
         let script = format!(
-            "window.__TAURI_INTERNALS__.invoke('get_session', {{ sessionId: '{}' }}).then(function (s) {{ return window.__TAURI_INTERNALS__.invoke('ipc_probe', {{ value: 'ok:' + (s ? s.turns.length : 'null') }}); }}).catch(function (e) {{ window.__TAURI_INTERNALS__.invoke('ipc_probe', {{ value: 'err:' + String(e) }}); }});",
+            "window.__TAURI_INTERNALS__.invoke('get_session', {{ sessionId: '{}' }}).then(function (s) {{ var root = document.getElementById('root'); var text = (document.body.innerText || '').slice(0, 32).replace(/\\s+/g, ' '); return window.__TAURI_INTERNALS__.invoke('ipc_probe', {{ value: 'ok:' + (s ? s.turns.length : 'null') + ':dom:' + (root ? root.children.length : 0) + ':' + text }}); }}).catch(function (e) {{ window.__TAURI_INTERNALS__.invoke('ipc_probe', {{ value: 'err:' + String(e) }}); }});",
             session_id.replace('\'', "")
         );
         let _ = window.eval(&script);
