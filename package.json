@@ -1,7 +1,7 @@
 {
   "name": "councils-desktop",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "description": "A local council of minds, built from the people whose thinking you trust.",
   "scripts": {

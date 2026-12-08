@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
@@ -8,6 +8,16 @@ use crate::error::{message, AppError, AppResult};
 
 const BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
 const KEY_HEADER: &str = "x-goog-api-key";
+const RETRYABLE_STATUS: [u16; 5] = [429, 500, 502, 503, 504];
+
+fn retry_delay(attempt: u32) -> Duration {
+    // 0.8s, 1.6s, plus jitter so parallel councillors do not retry in lockstep.
+    let jitter = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|time| time.subsec_millis() as u64 % 400)
+        .unwrap_or(0);
+    Duration::from_millis(800 * 2u64.pow(attempt) + jitter)
+}
 
 #[derive(Clone)]
 pub struct GeminiClient {
@@ -101,22 +111,41 @@ impl GeminiClient {
             "generationConfig": self.generation_config(temperature, max_tokens, false)
         });
 
-        let response = self
-            .http
-            .post(format!(
-                "{BASE}/models/{}:streamGenerateContent?alt=sse",
-                self.model
-            ))
-            .header(KEY_HEADER, &self.api_key)
-            .json(&body)
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            return Err(api_error(status, &text));
-        }
+        let url = format!(
+            "{BASE}/models/{}:streamGenerateContent?alt=sse",
+            self.model
+        );
+        let mut attempt = 0;
+        let response = loop {
+            match self
+                .http
+                .post(&url)
+                .header(KEY_HEADER, &self.api_key)
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => break response,
+                Ok(response) => {
+                    let status = response.status();
+                    let text = response.text().await.unwrap_or_default();
+                    if RETRYABLE_STATUS.contains(&status.as_u16()) && attempt < 2 {
+                        tokio::time::sleep(retry_delay(attempt)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(api_error(status, &text));
+                }
+                Err(error) => {
+                    if attempt < 2 {
+                        tokio::time::sleep(retry_delay(attempt)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(error.into());
+                }
+            }
+        };
 
         let mut stream = response.bytes_stream();
         let mut buffer: Vec<u8> = Vec::new();
@@ -184,19 +213,38 @@ impl GeminiClient {
             "generationConfig": self.generation_config(0.2, max_tokens, true)
         });
 
-        let response = self
-            .http
-            .post(format!("{BASE}/models/{}:generateContent", self.model))
-            .header(KEY_HEADER, &self.api_key)
-            .json(&body)
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let text = response.text().await.unwrap_or_default();
-            return Err(api_error(status, &text));
-        }
+        let url = format!("{BASE}/models/{}:generateContent", self.model);
+        let mut attempt = 0;
+        let response = loop {
+            match self
+                .http
+                .post(&url)
+                .header(KEY_HEADER, &self.api_key)
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(response) if response.status().is_success() => break response,
+                Ok(response) => {
+                    let status = response.status();
+                    let text = response.text().await.unwrap_or_default();
+                    if RETRYABLE_STATUS.contains(&status.as_u16()) && attempt < 2 {
+                        tokio::time::sleep(retry_delay(attempt)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(api_error(status, &text));
+                }
+                Err(error) => {
+                    if attempt < 2 {
+                        tokio::time::sleep(retry_delay(attempt)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(error.into());
+                }
+            }
+        };
 
         let value: Value = response.json().await?;
         if let Some(error) = stream_error(&value) {
@@ -308,7 +356,10 @@ fn api_error(status: reqwest::StatusCode, body: &str) -> AppError {
                 .into(),
         ),
         429 => AppError::Message(
-            "Gemini's rate limit was reached. Wait a minute and try again.".into(),
+            "Gemini's rate limit was reached. The app retried; wait a minute, or choose a less busy Flash model in Settings.".into(),
+        ),
+        503 => AppError::Message(
+            "Gemini is busy right now. The app retried; try again in a moment, or choose another Flash model in Settings.".into(),
         ),
         _ => AppError::Message(format!("Gemini error ({status}): {detail}")),
     }
