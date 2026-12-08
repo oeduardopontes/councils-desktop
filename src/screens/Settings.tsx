@@ -217,13 +217,7 @@ export function Settings({
                 value={model}
                 onChange={(event) => setModel(event.target.value)}
                 placeholder="gemini-3.8-flash"
-                list="gemini-models"
               />
-              <datalist id="gemini-models">
-                {models.map((item) => (
-                  <option key={item} value={item} />
-                ))}
-              </datalist>
               <button type="button" className="btn btn-quiet shrink-0" onClick={() => void findModels()} disabled={busy === "models"}>
                 {busy === "models" ? "Finding…" : "Find models"}
               </button>
@@ -231,9 +225,36 @@ export function Settings({
                 {busy === "model" ? "Saving…" : "Save model"}
               </button>
             </div>
-            <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
-              Model ids change. Use “Find models” to see what this API key can actually call.
-            </p>
+
+            {models.length > 0 ? (
+              <div className="mt-3">
+                <label className="field-label" htmlFor="available-models">
+                  Available models ({models.length})
+                </label>
+                <select
+                  id="available-models"
+                  className="field font-mono text-[12.5px]"
+                  value={models.includes(model) ? model : ""}
+                  onChange={(event) => {
+                    if (event.target.value) setModel(event.target.value);
+                  }}
+                >
+                  <option value="">Choose one of {models.length} models…</option>
+                  {models.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted">
+                  All {models.length} models are listed here. The field above still accepts a custom id.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+                Model ids change. Use “Find models” to see what this API key can actually call.
+              </p>
+            )}
           </div>
         </section>
 
