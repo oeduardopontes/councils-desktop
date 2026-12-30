@@ -19,19 +19,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS personas (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  headline TEXT NOT NULL DEFAULT '',
-  role TEXT NOT NULL DEFAULT '',
-  org TEXT NOT NULL DEFAULT '',
-  accent TEXT NOT NULL DEFAULT 'cobalt',
-  summary TEXT NOT NULL DEFAULT '',
-  one_liner TEXT NOT NULL DEFAULT '',
-  domains_json TEXT NOT NULL DEFAULT '[]',
-  voice_json TEXT NOT NULL DEFAULT '{}',
-  worldview_json TEXT NOT NULL DEFAULT '{}',
-  positions_json TEXT NOT NULL DEFAULT '[]',
-  quotes_json TEXT NOT NULL DEFAULT '[]',
-  blind_spots_json TEXT NOT NULL DEFAULT '[]',
-  style TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
   is_default INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -102,46 +90,36 @@ pub fn open(path: &Path) -> AppResult<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.execute_batch(SCHEMA)?;
-    conn.pragma_update(None, "user_version", 1)?;
+    // Up to 0.1.4, councillors were stored in separate columns. Those stay, unused.
+    let has_source = conn
+        .prepare("SELECT 1 FROM pragma_table_info('personas') WHERE name = 'source'")?
+        .exists([])?;
+    if !has_source {
+        conn.execute_batch("ALTER TABLE personas ADD COLUMN source TEXT NOT NULL DEFAULT ''")?;
+    }
+    conn.pragma_update(None, "user_version", 2)?;
     crate::seed::seed(&conn)?;
     Ok(conn)
 }
 
-fn persona_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Persona> {
-    let domains: String = row.get("domains_json")?;
-    let voice: String = row.get("voice_json")?;
-    let worldview: String = row.get("worldview_json")?;
-    let positions: String = row.get("positions_json")?;
-    let quotes: String = row.get("quotes_json")?;
-    let blind_spots: String = row.get("blind_spots_json")?;
-    Ok(Persona {
-        id: row.get("id")?,
-        name: row.get("name")?,
-        headline: row.get("headline")?,
-        role: row.get("role")?,
-        org: row.get("org")?,
-        accent: row.get("accent")?,
-        summary: row.get("summary")?,
-        one_liner: row.get("one_liner")?,
-        domains: serde_json::from_str(&domains).unwrap_or_default(),
-        voice: serde_json::from_str(&voice).unwrap_or_default(),
-        worldview: serde_json::from_str(&worldview).unwrap_or_default(),
-        positions: serde_json::from_str(&positions).unwrap_or_default(),
-        quotes: serde_json::from_str(&quotes).unwrap_or_default(),
-        blind_spots: serde_json::from_str(&blind_spots).unwrap_or_default(),
-        style: row.get("style")?,
-        is_default: row.get::<_, i64>("is_default")? != 0,
-    })
+/// Reads councillors from their saved files, leaving out any that can't be read.
+fn read_personas(
+    stmt: &mut rusqlite::Statement<'_>,
+    params: impl rusqlite::Params,
+) -> AppResult<Vec<Persona>> {
+    let sources = stmt
+        .query_map(params, |row| row.get::<_, String>("source"))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(sources
+        .iter()
+        .filter_map(|source| Persona::parse(source).ok())
+        .collect())
 }
 
 pub fn get_personas(conn: &Connection) -> AppResult<Vec<Persona>> {
-    let mut stmt = conn.prepare("SELECT * FROM personas ORDER BY is_default DESC, name ASC")?;
-    let rows = stmt.query_map([], persona_from_row)?;
-    let mut personas = Vec::new();
-    for row in rows {
-        personas.push(row?);
-    }
-    Ok(personas)
+    let mut stmt =
+        conn.prepare("SELECT source FROM personas ORDER BY is_default DESC, name ASC")?;
+    read_personas(&mut stmt, [])
 }
 
 pub fn get_council(conn: &Connection) -> AppResult<Option<Council>> {
@@ -165,15 +143,12 @@ pub fn get_council(conn: &Connection) -> AppResult<Option<Council>> {
     };
 
     let mut stmt = conn.prepare(
-        "SELECT p.* FROM council_members cm
+        "SELECT p.source FROM council_members cm
          JOIN personas p ON p.id = cm.persona_id
          WHERE cm.council_id = ?
          ORDER BY cm.position ASC",
     )?;
-    let rows = stmt.query_map([COUNCIL_ID], persona_from_row)?;
-    for row in rows {
-        council.personas.push(row?);
-    }
+    council.personas = read_personas(&mut stmt, [COUNCIL_ID])?;
     Ok(Some(council))
 }
 
@@ -482,6 +457,57 @@ mod tests {
         let path = std::env::temp_dir().join(format!("councils-test-{}.db", uuid::Uuid::new_v4()));
         let conn = open(&path).expect("open test database");
         (path, conn)
+    }
+
+    #[test]
+    fn an_existing_install_gets_new_councillors_and_keeps_its_sessions() {
+        let path = std::env::temp_dir().join(format!("councils-old-{}.db", uuid::Uuid::new_v4()));
+        let old = Connection::open(&path).expect("old db");
+        old.execute_batch(include_str!("../tests/fixtures/db-0.1.4.sql")).expect("0.1.4 data");
+        drop(old);
+
+        let conn = open(&path).expect("upgrade");
+        let council = get_council(&conn).expect("council").expect("council");
+        let names: Vec<&str> = council.personas.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Marcus Aurelius", "Ada Lovelace", "Niccolò Machiavelli"]);
+        assert!(!council.personas[0].thinks.contains("Old belief"));
+
+        let session = get_session(&conn, "s1").expect("session").expect("session");
+        assert_eq!(session.turns[0].question, "An old question?");
+        assert_eq!(session.turns[0].replies[0].content, "An old answer.");
+        assert_eq!(session.turns[0].rebuttals[0].content, "An old response.");
+
+        // Later updates arrive too, and opening twice changes nothing.
+        drop(conn);
+        let conn = open(&path).expect("open again");
+        let marcus = include_str!("../personas/marcus-aurelius.md");
+        let edited = marcus.replace("## Thinks\n", "## Thinks\nA new belief.\n");
+        crate::seed::seed_from(&conn, &[("marcus-aurelius.md", &edited)]).expect("update");
+        let council = get_council(&conn).expect("council").expect("council");
+        assert!(council.personas[0].thinks.starts_with("A new belief."));
+        assert_eq!(council.personas.len(), 3);
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_broken_file_leaves_the_rest_working() {
+        let marcus = ("marcus.md", include_str!("../personas/marcus-aurelius.md"));
+        let ada = include_str!("../personas/ada-lovelace.md");
+        let broken = ada.replace("accent: cobalt", "accent: pink");
+
+        // On a new install the councillor is absent.
+        let conn = Connection::open_in_memory().expect("db");
+        conn.pragma_update(None, "foreign_keys", "ON").expect("pragma");
+        conn.execute_batch(SCHEMA).expect("schema");
+        crate::seed::seed_from(&conn, &[marcus, ("ada.md", &broken)]).expect("seed");
+        assert_eq!(get_council(&conn).unwrap().unwrap().personas.len(), 1);
+
+        // On an existing one, the last version that worked stays.
+        crate::seed::seed_from(&conn, &[marcus, ("ada.md", ada)]).expect("seed");
+        crate::seed::seed_from(&conn, &[marcus, ("ada.md", &broken)]).expect("seed");
+        let council = get_council(&conn).unwrap().unwrap();
+        assert_eq!(council.personas[1].accent, "cobalt");
     }
 
     #[test]

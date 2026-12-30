@@ -5,6 +5,7 @@ mod error;
 mod gemini;
 mod secrets;
 mod models;
+mod persona;
 mod seed;
 #[cfg(debug_assertions)]
 mod selftest;

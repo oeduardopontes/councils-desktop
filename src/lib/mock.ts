@@ -1,4 +1,6 @@
-import personasJson from "../../src-tauri/src/personas.json";
+import ada from "../../src-tauri/personas/ada-lovelace.md?raw";
+import marcus from "../../src-tauri/personas/marcus-aurelius.md?raw";
+import machiavelli from "../../src-tauri/personas/niccolo-machiavelli.md?raw";
 import type {
   Bootstrap,
   Council,
@@ -13,12 +15,16 @@ import type {
   Turn,
 } from "./types";
 
-const personas = personasJson as unknown as Persona[];
+// Design work only. The app reads and checks these files in Rust.
+const personas = [marcus, ada, machiavelli].map((file) => {
+  const lines = file.split("---")[1].trim().split("\n");
+  return Object.fromEntries(lines.map((line) => line.split(/:\s*(.*)/))) as unknown as Persona;
+});
 const council: Council = {
   id: "c-long-view",
   name: "The Long View",
   description: "Three older voices for decisions that keep you up at night.",
-  personas: personas.filter((persona) => ["p-marcus", "p-ada", "p-machiavelli"].includes(persona.id)),
+  personas,
 };
 
 let profile: Profile | null = null;
@@ -54,14 +60,12 @@ function wait(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function replyFor(persona: Persona, index: number): string {
-  const belief = persona.worldview.beliefs[index % Math.max(1, persona.worldview.beliefs.length)];
-  const heuristic = persona.worldview.heuristics[index % Math.max(1, persona.worldview.heuristics.length)];
-  return `${persona.one_liner}\n\nI would start by refusing the way the question is framed.\n\n${belief} ${heuristic}\n\nPut a date on it before you put a story on it.`;
+function replyFor(persona: Persona): string {
+  return `${persona.one_liner}\n\nI would start by refusing the way the question is framed.\n\nName the next reversible step, then take it.\n\nPut a date on it before you put a story on it.`;
 }
 
 function rebuttalFor(persona: Persona, other: Persona): string {
-  return `I will take ${other.name}'s point. It changes the order of my answer, not its direction.\n\n${persona.worldview.beliefs[0] ?? "Clarity comes from action."} The condition I would add is this: ${persona.worldview.heuristics[0] ?? "name the next reversible step"}. If that is not true, the recommendation should change.`;
+  return `I will take ${other.name}'s point. It changes the order of my answer, not its direction.\n\n${persona.one_liner} The condition I would add is this: name the next reversible step. If that is not true, the recommendation should change.`;
 }
 
 const synthesis: Synthesis = {
@@ -117,9 +121,9 @@ async function runTurn(sessionId: string, turnId: string) {
     personas: council.personas.map((persona) => ({ id: persona.id, name: persona.name })),
   });
 
-  for (const [index, persona] of council.personas.entries()) {
+  for (const persona of council.personas) {
     emit({ type: "persona_start", turnId, personaId: persona.id });
-    const text = replyFor(persona, index);
+    const text = replyFor(persona);
     for (const word of text.split(/(\s+)/)) {
       turn.replies.find((reply) => reply.persona_id === persona.id)!.content += word;
       emit({ type: "persona_delta", turnId, personaId: persona.id, text: word });
@@ -163,6 +167,7 @@ export const mock = {
       model,
       mock: true,
       version: "0.1.0",
+      persona_problems: [],
     };
   },
 
