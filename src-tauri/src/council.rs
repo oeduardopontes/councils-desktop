@@ -76,6 +76,16 @@ fn emit(app: &AppHandle, event: CouncilEvent) {
     let _ = app.emit(EVENT, event);
 }
 
+/// Turns a model result into text worth showing, or the message to show instead.
+/// An empty answer counts as a failure, so a councillor is never left waiting.
+fn spoken(result: AppResult<String>, empty: &str) -> Result<String, String> {
+    match result {
+        Ok(text) if text.trim().is_empty() => Err(empty.to_string()),
+        Ok(text) => Ok(text.trim().to_string()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 fn bullets(items: &[String], empty: &str) -> String {
     if items.is_empty() {
         empty.to_string()
@@ -677,13 +687,13 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
                         .await
                 };
 
-                match result {
-                    Ok(text) if !text.trim().is_empty() => {
+                match spoken(result, "No response in this round.") {
+                    Ok(text) => {
                         let saved = {
                             let state = app.state::<AppState>();
                             let result = match state.db.lock() {
                                 Ok(db) => {
-                                    db::save_rebuttal(&db, &turn_id, &persona.id, text.trim())
+                                    db::save_rebuttal(&db, &turn_id, &persona.id, &text)
                                 }
                                 Err(_) => {
                                     Err(AppError::Message("Database lock failed.".into()))
@@ -709,16 +719,15 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
                                 persona_id: persona.id.clone(),
                             },
                         );
-                        Some((persona, text.trim().to_string()))
+                        Some((persona, text))
                     }
-                    Ok(_) => None,
-                    Err(error) => {
+                    Err(message) => {
                         emit(
                             &app,
                             CouncilEvent::RebuttalError {
                                 turn_id,
                                 persona_id: persona.id,
-                                message: error.to_string(),
+                                message,
                             },
                         );
                         None
@@ -857,6 +866,35 @@ mod tests {
         assert!(system.contains("Ada Lovelace"));
         assert!(system.contains("movements"));
         assert!(user.contains("REBUTTALS AFTER HEARING THE ROOM"));
+    }
+
+    #[test]
+    fn empty_response_becomes_a_message() {
+        for blank in ["", "  \n"] {
+            assert_eq!(
+                spoken(Ok(blank.into()), "No response in this round."),
+                Err("No response in this round.".into())
+            );
+        }
+        assert_eq!(spoken(Ok(" Stands. ".into()), "unused"), Ok("Stands.".into()));
+        assert_eq!(
+            spoken(Err(AppError::Message("Busy.".into())), "unused"),
+            Err("Busy.".into())
+        );
+    }
+
+    #[test]
+    fn clerk_can_answer_from_the_first_round_alone() {
+        let ada = persona("p-ada", "Ada Lovelace", "Machines execute.");
+        let (_, user) = build_synthesis_messages(
+            &[ada.clone()],
+            "Should I raise?",
+            "",
+            &[(ada, "Opening answer.".into())],
+            &[],
+        );
+        assert!(user.contains("Opening answer."));
+        assert!(!user.contains("REBUTTALS"));
     }
 
     #[test]

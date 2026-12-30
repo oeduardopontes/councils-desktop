@@ -42,7 +42,11 @@ function ReplyCard({
               <span className="label !text-[12px] !text-cobalt">speaking</span>
             </>
           ) : null}
-          {state === "error" ? <span className="label !text-[12px] !text-dissent">unreached</span> : null}
+          {state === "error" ? (
+            <span className="label !text-[12px] !text-dissent">
+              {variant === "rebuttal" ? "no response" : "unreached"}
+            </span>
+          ) : null}
           {variant === "rebuttal" && state === "done" ? <span className="label !text-[12px]">in reply</span> : null}
         </span>
       </div>
@@ -60,7 +64,9 @@ function ReplyCard({
         {state === "error" ? (
           <div>
             <p className="text-[13px] leading-relaxed text-dissent">{error || "This voice could not be reached."}</p>
-            <p className="mt-2 text-[12px] text-muted">Check your model settings, then try again.</p>
+            {variant === "opening" ? (
+              <p className="mt-2 text-[12px] text-muted">Check your model settings, then try again.</p>
+            ) : null}
           </div>
         ) : null}
 

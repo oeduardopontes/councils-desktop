@@ -38,7 +38,7 @@ function savedReply(persona: Persona, reply: { content: string } | undefined): R
   return reply ? { persona, content: reply.content, state: "done" } : null;
 }
 
-function viewFor(turn: Turn, personas: Persona[], live: Live | null): TurnView {
+export function viewFor(turn: Turn, personas: Persona[], live: Live | null): TurnView {
   if (live && live.turnId === turn.id) {
     const replies: ReplyView[] = personas.map((persona) => ({
       persona,
@@ -88,13 +88,18 @@ function viewFor(turn: Turn, personas: Persona[], live: Live | null): TurnView {
       ),
     )
     .filter((reply): reply is ReplyView => Boolean(reply));
-  const rebuttals = personas
-    .map((persona) =>
-      savedReply(
+  // Only finished rebuttals are saved. Once the clerk has answered, a councillor who
+  // took part but has none gave no response, so say that instead of hiding them.
+  const secondRoundOver = Boolean(turn.synthesis) && replies.length > 1;
+  const rebuttals = replies
+    .map(({ persona }) => {
+      const saved = savedReply(
         persona,
         turn.rebuttals.find((reply) => reply.persona_id === persona.id),
-      ),
-    )
+      );
+      if (saved || !secondRoundOver) return saved;
+      return { persona, content: "", state: "error", error: "No response in this round." } as ReplyView;
+    })
     .filter((reply): reply is ReplyView => Boolean(reply));
 
   return {
