@@ -3,7 +3,7 @@ use tauri::{AppHandle, Manager};
 use crate::council;
 use crate::db;
 use crate::error::{message, AppError, AppResult};
-use crate::gemini::GeminiClient;
+use crate::model::Model;
 use crate::secrets;
 use crate::models::{
     Bootstrap, CreatedTurn, Persona, Profile, SessionDetail, SessionSummary, SettingsView,
@@ -71,15 +71,15 @@ pub fn save_profile(app: AppHandle, name: String) -> AppResult<Profile> {
 pub async fn save_api_key(app: AppHandle, key: String) -> AppResult<()> {
     let clean = key.trim();
     if clean.is_empty() {
-        return message("Paste a Gemini API key.");
+        return message("Paste a DeepSeek API key.");
     }
     if clean.chars().count() > 400 {
-        return message("That does not look like a Gemini API key.");
+        return message("That does not look like a DeepSeek API key.");
     }
     let state = app.state::<AppState>();
-    if !state.mock {
-        GeminiClient::test_key(clean).await?;
-    }
+    Model::new(state.mock, clean.to_string(), String::new())?
+        .check_key()
+        .await?;
     secrets::save(&state.data_dir, clean)?;
     *state
         .api_key
@@ -88,34 +88,28 @@ pub async fn save_api_key(app: AppHandle, key: String) -> AppResult<()> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn list_gemini_models(app: AppHandle) -> AppResult<Vec<String>> {
+fn saved_model(app: &AppHandle) -> AppResult<Model> {
     let state = app.state::<AppState>();
-    if state.mock {
-        return Ok(vec![crate::db::DEFAULT_MODEL.to_string()]);
-    }
     let key = state
         .api_key
         .read()
         .map_err(|_| AppError::Message("Key lock failed.".into()))?
         .clone()
-        .ok_or_else(|| AppError::Message("Add a Gemini API key first.".into()))?;
-    GeminiClient::list_models(&key).await
+        .unwrap_or_default();
+    if !has_key(app) {
+        return message("Add a DeepSeek API key first.");
+    }
+    Model::new(state.mock, key, with_db(app, db::get_model)?)
+}
+
+#[tauri::command]
+pub async fn list_models(app: AppHandle) -> AppResult<Vec<String>> {
+    saved_model(&app)?.list_models().await
 }
 
 #[tauri::command]
 pub async fn test_api_key(app: AppHandle) -> AppResult<()> {
-    let state = app.state::<AppState>();
-    if state.mock {
-        return Ok(());
-    }
-    let key = state
-        .api_key
-        .read()
-        .map_err(|_| AppError::Message("Key lock failed.".into()))?
-        .clone()
-        .ok_or_else(|| AppError::Message("Add a Gemini API key first.".into()))?;
-    GeminiClient::test_key(&key).await
+    saved_model(&app)?.check_key().await
 }
 
 #[tauri::command]
@@ -170,7 +164,7 @@ pub async fn run_turn(app: AppHandle, turn_id: String) -> AppResult<()> {
         })?;
     }
     if !has_key(&app) {
-        return message("Add a Gemini API key in Settings before asking the council.");
+        return message("Add a DeepSeek API key in Settings before asking the council.");
     }
     let state = app.state::<AppState>();
     {

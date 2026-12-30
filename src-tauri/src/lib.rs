@@ -2,8 +2,9 @@ mod commands;
 mod council;
 mod db;
 mod error;
-mod gemini;
+mod deepseek;
 mod secrets;
+mod model;
 mod models;
 mod seed;
 #[cfg(debug_assertions)]
@@ -32,7 +33,7 @@ pub fn run() {
             commands::save_profile,
             commands::save_api_key,
             commands::test_api_key,
-            commands::list_gemini_models,
+            commands::list_models,
             commands::clear_api_key,
             commands::create_session,
             commands::create_turn,

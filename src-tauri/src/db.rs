@@ -90,7 +90,7 @@ CREATE INDEX IF NOT EXISTS idx_replies_turn ON replies(turn_id);
 CREATE INDEX IF NOT EXISTS idx_rebuttals_turn ON rebuttals(turn_id);
 "#;
 
-pub const DEFAULT_MODEL: &str = "gemini-3.8-flash";
+pub const DEFAULT_MODEL: &str = "deepseek-flash";
 pub const COUNCIL_ID: &str = "c-long-view";
 
 fn now() -> String {
@@ -219,12 +219,8 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
 
 pub fn get_model(conn: &Connection) -> AppResult<String> {
     let model = get_setting(conn, "gemini_model")?.unwrap_or_else(|| DEFAULT_MODEL.to_string());
-    // The original desktop build defaulted to a model Google has since retired.
-    // Migrate it silently rather than making the first question fail with a 404.
-    if matches!(
-        model.as_str(),
-        "gemini-2.5-flash" | "gemini-2.0-flash" | "gemini-1.5-flash"
-    ) {
+    // Earlier versions ran on Gemini. DeepSeek would refuse those model names.
+    if model.starts_with("gemini") {
         return Ok(DEFAULT_MODEL.to_string());
     }
     Ok(model)
@@ -497,10 +493,13 @@ mod tests {
     }
 
     #[test]
-    fn migrates_the_retired_desktop_default_model() {
+    fn replaces_a_saved_gemini_model() {
         let (path, conn) = temp_db();
-        set_setting(&conn, "gemini_model", "gemini-2.5-flash").expect("setting");
-        assert_eq!(get_model(&conn).expect("model"), DEFAULT_MODEL);
+        assert_eq!(get_model(&conn).expect("model"), "deepseek-flash");
+        set_model(&conn, "gemini-3.8-flash").expect("setting");
+        assert_eq!(get_model(&conn).expect("model"), "deepseek-flash");
+        set_model(&conn, "deepseek-v4-pro").expect("setting");
+        assert_eq!(get_model(&conn).expect("model"), "deepseek-v4-pro");
         drop(conn);
         let _ = std::fs::remove_file(path);
     }

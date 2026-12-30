@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
 
-const FILE_NAME: &str = "gemini.key";
+// Not the old "gemini.key": a Google key must never be sent to DeepSeek.
+const FILE_NAME: &str = "deepseek.key";
 
 pub fn key_path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE_NAME)

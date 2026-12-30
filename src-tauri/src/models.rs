@@ -132,6 +132,13 @@ pub struct Synthesis {
     pub confidence: String,
 }
 
+impl Synthesis {
+    /// Other parts can be empty for good reasons, but there is no answer without this one.
+    pub fn is_usable(&self) -> bool {
+        !self.recommendation.trim().is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Reply {
     pub persona_id: String,

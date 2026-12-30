@@ -1,12 +1,10 @@
-use std::time::Duration;
-
 use futures_util::future::join_all;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::db;
 use crate::error::{message, AppError, AppResult};
-use crate::gemini::GeminiClient;
+use crate::model::{Ask, Model};
 use crate::models::{Persona, PersonaRef, Synthesis, Turn};
 use crate::state::AppState;
 
@@ -430,35 +428,6 @@ pub fn mock_synthesis(personas: &[Persona]) -> Synthesis {
     }
 }
 
-async fn mock_stream(
-    app: &AppHandle,
-    turn_id: &str,
-    persona_id: &str,
-    text: &str,
-    rebuttal: bool,
-) -> String {
-    let mut full = String::new();
-    for word in text.split_inclusive(' ') {
-        full.push_str(word);
-        let event = if rebuttal {
-            CouncilEvent::RebuttalDelta {
-                turn_id: turn_id.to_string(),
-                persona_id: persona_id.to_string(),
-                text: word.to_string(),
-            }
-        } else {
-            CouncilEvent::PersonaDelta {
-                turn_id: turn_id.to_string(),
-                persona_id: persona_id.to_string(),
-                text: word.to_string(),
-            }
-        };
-        emit(app, event);
-        tokio::time::sleep(Duration::from_millis(16)).await;
-    }
-    full
-}
-
 pub async fn run(app: AppHandle, turn_id: String) {
     if let Err(error) = execute(app.clone(), turn_id.clone()).await {
         emit(
@@ -488,14 +457,14 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
     };
 
     if !mock && key.as_deref().unwrap_or("").trim().is_empty() {
-        return message("Add a Gemini API key in Settings before asking the council.");
+        return message("Add a DeepSeek API key in Settings before asking the council.");
     }
 
     let personas = context.council.personas.clone();
     if personas.is_empty() {
         return message("The default council has no seats.");
     }
-    let client = GeminiClient::new(key.unwrap_or_default(), model)?;
+    let model = Model::new(mock, key.unwrap_or_default(), model)?;
     let question = context.question.clone();
     let context_text = context.context.clone();
     let history = context.history.clone();
@@ -517,7 +486,7 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
     let mut opening_futures = Vec::new();
     for (index, persona) in personas.iter().cloned().enumerate() {
         let app = app.clone();
-        let client = client.clone();
+        let model = model.clone();
         let question = question.clone();
         let context_text = context_text.clone();
         let history = history.clone();
@@ -531,26 +500,24 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
                 },
             );
             let (system, user) = build_reply_messages(&persona, &question, &context_text, &history);
-            let result = if mock {
-                let text = mock_reply(&persona, index);
-                Ok::<String, AppError>(mock_stream(&app, &turn_id, &persona.id, &text, false).await)
-            } else {
-                let app_delta = app.clone();
-                let turn_delta = turn_id.clone();
-                let persona_delta = persona.id.clone();
-                client
-                    .stream_text(&system, &user, 0.72, 3000, move |chunk| {
-                        emit(
-                            &app_delta,
-                            CouncilEvent::PersonaDelta {
-                                turn_id: turn_delta.clone(),
-                                persona_id: persona_delta.clone(),
-                                text: chunk.to_string(),
-                            },
-                        );
-                    })
-                    .await
+            let ask = Ask {
+                system: &system,
+                user: &user,
+                temperature: 0.72,
+                max_tokens: 3000,
             };
+            let result = model
+                .speak(&ask, || mock_reply(&persona, index), |chunk| {
+                    emit(
+                        &app,
+                        CouncilEvent::PersonaDelta {
+                            turn_id: turn_id.clone(),
+                            persona_id: persona.id.clone(),
+                            text: chunk.to_string(),
+                        },
+                    );
+                })
+                .await;
 
             match result {
                 Ok(text) if !text.trim().is_empty() => {
@@ -615,7 +582,7 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
         .collect();
 
     if openings.is_empty() {
-        return message("None of the councillors could answer. Check the Gemini key and model, then try again.");
+        return message("None of the councillors could answer. Check the DeepSeek key and model, then try again.");
     }
 
     let mut rebuttal_futures = Vec::new();
@@ -633,7 +600,7 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
 
         for (index, (persona, opening)) in openings.iter().cloned().enumerate() {
             let app = app.clone();
-            let client = client.clone();
+            let model = model.clone();
             let question = question.clone();
             let context_text = context_text.clone();
             let turn_id = turn_id.clone();
@@ -654,28 +621,24 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
                 );
                 let (system, user) =
                     build_rebuttal_messages(&persona, &question, &context_text, &opening, &room);
-                let result = if mock {
-                    let text = mock_rebuttal(&persona, &room, index);
-                    Ok::<String, AppError>(
-                        mock_stream(&app, &turn_id, &persona.id, &text, true).await,
-                    )
-                } else {
-                    let app_delta = app.clone();
-                    let turn_delta = turn_id.clone();
-                    let persona_delta = persona.id.clone();
-                    client
-                        .stream_text(&system, &user, 0.6, 2000, move |chunk| {
-                            emit(
-                                &app_delta,
-                                CouncilEvent::RebuttalDelta {
-                                    turn_id: turn_delta.clone(),
-                                    persona_id: persona_delta.clone(),
-                                    text: chunk.to_string(),
-                                },
-                            );
-                        })
-                        .await
+                let ask = Ask {
+                    system: &system,
+                    user: &user,
+                    temperature: 0.6,
+                    max_tokens: 2000,
                 };
+                let result = model
+                    .speak(&ask, || mock_rebuttal(&persona, &room, index), |chunk| {
+                        emit(
+                            &app,
+                            CouncilEvent::RebuttalDelta {
+                                turn_id: turn_id.clone(),
+                                persona_id: persona.id.clone(),
+                                text: chunk.to_string(),
+                            },
+                        );
+                    })
+                    .await;
 
                 match result {
                     Ok(text) if !text.trim().is_empty() => {
@@ -741,21 +704,17 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
         },
     );
 
-    let synthesis = if mock {
-        mock_synthesis(&personas)
-    } else {
-        let (system, user) =
-            build_synthesis_messages(&personas, &question, &context_text, &openings, &rebuttals);
-        match client.complete_json::<Synthesis>(&system, &user, 6000).await {
-            Ok(synthesis) => synthesis,
-            Err(_) => {
-                let retry_user = format!(
-                    "{user}\n\nReturn the JSON object only. Every field must be present."
-                );
-                client.complete_json::<Synthesis>(&system, &retry_user, 6000).await?
-            }
-        }
+    let (system, user) =
+        build_synthesis_messages(&personas, &question, &context_text, &openings, &rebuttals);
+    let ask = Ask {
+        system: &system,
+        user: &user,
+        temperature: 0.2,
+        max_tokens: 6000,
     };
+    let synthesis = model
+        .structured(&ask, || mock_synthesis(&personas), Synthesis::is_usable)
+        .await?;
 
     {
         let state = app.state::<AppState>();
