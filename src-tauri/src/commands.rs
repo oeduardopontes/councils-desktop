@@ -59,6 +59,7 @@ pub fn bootstrap(app: AppHandle) -> AppResult<Bootstrap> {
         model,
         mock: state.mock,
         version: env!("CARGO_PKG_VERSION").to_string(),
+        persona_problems: crate::seed::problems(),
     })
 }
 

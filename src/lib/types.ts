@@ -1,46 +1,12 @@
 export type Accent = "cobalt" | "moss" | "clay" | "brass" | "plum" | "slate";
 
-export interface Voice {
-  tone: string;
-  rhythm: string;
-  vocabulary: string[];
-  moves: string[];
-}
-
-export interface Worldview {
-  beliefs: string[];
-  heuristics: string[];
-  avoids: string[];
-}
-
-export interface Position {
-  claim: string;
-  stance: string;
-  source_ids: string[];
-}
-
-export interface Quote {
-  text: string;
-  source: string;
-}
-
+/** The parts of a councillor's file that the screens show. */
 export interface Persona {
   id: string;
   name: string;
   headline: string;
-  role: string;
-  org: string;
-  accent: Accent;
-  summary: string;
   one_liner: string;
-  domains: string[];
-  voice: Voice;
-  worldview: Worldview;
-  positions: Position[];
-  quotes: Quote[];
-  blind_spots: string[];
-  style: string;
-  is_default: boolean;
+  accent: Accent;
 }
 
 export interface Council {
@@ -112,6 +78,7 @@ export interface Bootstrap {
   model: string;
   mock: boolean;
   version: string;
+  persona_problems: string[];
 }
 
 export interface SettingsView {

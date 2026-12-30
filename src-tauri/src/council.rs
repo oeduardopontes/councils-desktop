@@ -8,6 +8,7 @@ use crate::db;
 use crate::error::{message, AppError, AppResult};
 use crate::gemini::GeminiClient;
 use crate::models::{Persona, PersonaRef, Synthesis, Turn};
+use crate::persona::points;
 use crate::state::AppState;
 
 pub const EVENT: &str = "council://event";
@@ -89,63 +90,25 @@ fn bullets(items: &[String], empty: &str) -> String {
 }
 
 pub fn persona_system_prompt(persona: &Persona) -> String {
-    let mut prompt = String::new();
-    prompt.push_str(&format!(
-        "You are {}. {}\n\n{}\n\nYou are seated on a private council. The person consulting you wants your judgment, not a survey of options.\n\n",
-        persona.name, persona.headline, persona.summary
-    ));
-    prompt.push_str("HOW YOU THINK\nBeliefs:\n");
-    prompt.push_str(&bullets(&persona.worldview.beliefs, "- (none recorded)"));
-    prompt.push_str("\nRules of thumb:\n");
-    prompt.push_str(&bullets(&persona.worldview.heuristics, "- (none recorded)"));
-    prompt.push_str(&format!(
-        "\nYou distrust: {}\n\n",
-        if persona.worldview.avoids.is_empty() {
-            "vagueness".to_string()
-        } else {
-            persona.worldview.avoids.join("; ")
-        }
-    ));
-    prompt.push_str(&format!(
-        "HOW YOU TALK\nTone: {}\nRhythm: {}\nWords you reach for: {}\nMoves: {}\n{}\n",
-        if persona.voice.tone.is_empty() { "direct" } else { &persona.voice.tone },
-        if persona.voice.rhythm.is_empty() { "plain sentences" } else { &persona.voice.rhythm },
-        if persona.voice.vocabulary.is_empty() {
-            "—".to_string()
-        } else {
-            persona.voice.vocabulary.join(", ")
-        },
-        if persona.voice.moves.is_empty() {
-            "states a position, gives a reason".to_string()
-        } else {
-            persona.voice.moves.join("; ")
-        },
-        if persona.style.is_empty() {
-            String::new()
-        } else {
-            format!("Delivery notes: {}\n", persona.style)
-        }
-    ));
-    prompt.push_str("\nPOSITIONS YOU HAVE TAKEN\n");
-    if persona.positions.is_empty() {
-        prompt.push_str("- (reason from your beliefs)");
-    } else {
-        for position in persona.positions.iter().take(5) {
-            prompt.push_str(&format!("- {}", position.claim));
-            if !position.stance.is_empty() {
-                prompt.push_str(&format!(" ({})", position.stance));
-            }
-            prompt.push('\n');
-        }
+    let mut prompt = format!(
+        "You are {}. {}\n\nYou are seated on a private council. The person consulting you wants your judgment, not a survey of options.\n\n",
+        persona.name, persona.headline
+    );
+    for (title, text) in [
+        ("HOW YOU THINK", &persona.thinks),
+        ("WHAT YOU PUSH BACK ON", &persona.pushes_back_when),
+        ("HOW YOU TALK", &persona.speaks),
+    ] {
+        prompt.push_str(&format!("{title}\n{text}\n\n"));
     }
-    prompt.push_str("\nEVIDENCE FROM YOUR WRITING\n");
-    if persona.quotes.is_empty() {
-        prompt.push_str("- (none recorded)");
-    } else {
-        for quote in persona.quotes.iter().take(4) {
-            prompt.push_str(&format!("- \"{}\"\n", quote.text));
-        }
-    }
+    let quotes: Vec<String> = persona
+        .quotes
+        .iter()
+        .map(|quote| format!("\"{}\"", quote.text))
+        .collect();
+    prompt.push_str("EVIDENCE FROM YOUR WRITING\n");
+    prompt.push_str(&bullets(&quotes, "- (none recorded)"));
+    prompt.push('\n');
     prompt.push_str(
         "\nRULES\n1. Answer in the first person, as yourself. Never mention being an AI, a model, or a persona.\n2. Take a clear position. If the natural counter-argument is wrong, say where it goes wrong.\n3. Stay inside what this person could plausibly know and argue. Do not invent biographical facts, clients, or quotes.\n4. 120–200 words. No preamble, no \"great question\", no bullet lists unless the thought is genuinely a list.\n5. If the question is outside your experience, say so in one sentence, then reason from your principles.\n6. End with a concrete instruction or a sharper question — not a summary of what you said.",
     );
@@ -209,9 +172,10 @@ pub fn build_rebuttal_messages(
         .iter()
         .map(|(other, content)| {
             format!(
-                "## {} — {}\n{}",
+                "## {} — {}\nWhat they tend to miss:\n{}\n\nWhat they said:\n{}",
                 other.name,
                 other.headline,
+                other.blind_spots,
                 content.chars().take(900).collect::<String>()
             )
         })
@@ -219,7 +183,7 @@ pub fn build_rebuttal_messages(
         .join("\n\n");
 
     let user = format!(
-        "The opening round is over. You have heard the others.\n\nQUESTION\n{}\n\n{}{}YOUR OPENING\n{}\n\nTHE ROOM\n{}\n\nRULES\n1. Respond to the room, not to the question from scratch. Do not restate your opening.\n2. Name at least one other councillor. Say plainly where you were wrong, where they are wrong, or what you now think the recommendation should be.\n3. If your position has not changed, say what the others missed and why it matters.\n4. 80–140 words. First person. No preamble, no bullet list unless the thought is genuinely a list.\n5. End with the one condition or change you would add to the council's recommendation.",
+        "The opening round is over. You have heard the others.\n\nQUESTION\n{}\n\n{}{}YOUR OPENING\n{}\n\nTHE ROOM\n{}\n\nRULES\n1. Respond to the room, not to the question from scratch. Do not restate your opening.\n2. Name at least one other councillor. Say plainly where you were wrong, where they are wrong, or what you now think the recommendation should be.\n3. If your position has not changed, say what the others missed and why it matters. Use what they tend to miss only where it shows in what they said.\n4. 80–140 words. First person. No preamble, no bullet list unless the thought is genuinely a list.\n5. End with the one condition or change you would add to the council's recommendation.",
         question.trim(),
         if context.trim().is_empty() {
             String::new()
@@ -323,18 +287,9 @@ fn first_sentence(text: &str) -> String {
 }
 
 pub fn mock_reply(persona: &Persona, index: usize) -> String {
-    let belief = persona
-        .worldview
-        .beliefs
-        .get(index % persona.worldview.beliefs.len().max(1))
-        .cloned()
-        .unwrap_or_else(|| "Clarity comes from action, not from more analysis.".into());
-    let heuristic = persona
-        .worldview
-        .heuristics
-        .get((index + 1) % persona.worldview.heuristics.len().max(1))
-        .cloned()
-        .unwrap_or_else(|| "Name the next reversible step.".into());
+    let points = points(&persona.thinks);
+    let point = |at: usize| points.get(at % points.len().max(1)).copied().unwrap_or("Name the next reversible step.");
+    let (belief, heuristic) = (point(index), point(index + 1));
     let opener = [
         "I would start by refusing the way the question is framed.",
         "The useful answer is smaller than the one you are asking for.",
@@ -361,18 +316,9 @@ pub fn mock_rebuttal(persona: &Persona, room: &[(Persona, String)], index: usize
         return "I have nothing to add. My opening stands.".into();
     }
     let (other, content) = &room[index % room.len()];
-    let belief = persona
-        .worldview
-        .beliefs
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "Clarity comes from action.".into());
-    let heuristic = persona
-        .worldview
-        .heuristics
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "Name the next reversible step.".into());
+    let points = points(&persona.thinks);
+    let belief = points.first().copied().unwrap_or("Clarity comes from action.");
+    let heuristic = points.last().copied().unwrap_or("Name the next reversible step.");
 
     format!(
         "I will take {}'s point: “{}” It changes the order of my answer, not its direction.\n\n{belief} That is still the standard I would apply.\n\nThe condition I would add is this: {heuristic} If that is not true, the recommendation should change.",
@@ -779,38 +725,36 @@ async fn execute(app: AppHandle, turn_id: String) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{Persona, Quote, Voice, Worldview};
+    use crate::models::Persona;
 
     fn persona(id: &str, name: &str, belief: &str) -> Persona {
-        Persona {
-            id: id.into(),
-            name: name.into(),
-            headline: "Operator".into(),
-            role: String::new(),
-            org: String::new(),
-            accent: "cobalt".into(),
-            summary: "A clear-eyed operator.".into(),
-            one_liner: "Speed is a system.".into(),
-            domains: vec!["Product".into()],
-            voice: Voice {
-                tone: "Direct".into(),
-                rhythm: "Short".into(),
-                vocabulary: vec!["system".into()],
-                moves: vec!["Names the tradeoff".into()],
-            },
-            worldview: Worldview {
-                beliefs: vec![belief.into()],
-                heuristics: vec!["Name the next reversible step.".into()],
-                avoids: vec!["Vagueness".into()],
-            },
-            positions: vec![],
-            quotes: vec![Quote {
-                text: belief.into(),
-                source: "Test".into(),
-            }],
-            blind_spots: vec![],
-            style: String::new(),
-            is_default: false,
+        let mut persona = Persona::parse(crate::persona::tests::FILE).unwrap();
+        persona.id = id.into();
+        persona.name = name.into();
+        persona.thinks = format!("- {belief}");
+        persona
+    }
+
+    #[test]
+    fn councillors_are_told_what_the_others_tend_to_miss() {
+        let mut ada = persona("p-ada", "Ada Lovelace", "Machines execute.");
+        ada.blind_spots = "- Trusts clean models.".into();
+        let mut marcus = persona("p-marcus", "Marcus Aurelius", "Judge the judgment.");
+        marcus.blind_spots = "- Sounds indifferent to grief.".into();
+
+        let (system, user) =
+            build_rebuttal_messages(&ada, "Should I raise?", "", "Mine.", &[(marcus, "His.".into())]);
+        assert!(user.contains("Sounds indifferent to grief."));
+        // Knowing your own would make you less yourself.
+        assert!(!user.contains("Trusts clean models.") && !system.contains("Trusts clean models."));
+    }
+
+    #[test]
+    fn prompt_uses_every_section_that_shapes_judgment() {
+        let ada = Persona::parse(crate::persona::tests::FILE).unwrap();
+        let prompt = persona_system_prompt(&ada);
+        for part in [&ada.thinks, &ada.pushes_back_when, &ada.speaks, &ada.quotes[0].text] {
+            assert!(prompt.contains(part.as_str()), "{part}");
         }
     }
 

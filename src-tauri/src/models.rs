@@ -1,78 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Voice {
-    #[serde(default)]
-    pub tone: String,
-    #[serde(default)]
-    pub rhythm: String,
-    #[serde(default)]
-    pub vocabulary: Vec<String>,
-    #[serde(default)]
-    pub moves: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Worldview {
-    #[serde(default)]
-    pub beliefs: Vec<String>,
-    #[serde(default)]
-    pub heuristics: Vec<String>,
-    #[serde(default)]
-    pub avoids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Position {
-    #[serde(default)]
-    pub claim: String,
-    #[serde(default)]
-    pub stance: String,
-    #[serde(default)]
-    pub source_ids: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Quote {
-    #[serde(default)]
-    pub text: String,
-    #[serde(default)]
-    pub source: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Persona {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub headline: String,
-    #[serde(default)]
-    pub role: String,
-    #[serde(default)]
-    pub org: String,
-    #[serde(default)]
-    pub accent: String,
-    #[serde(default)]
-    pub summary: String,
-    #[serde(default)]
-    pub one_liner: String,
-    #[serde(default)]
-    pub domains: Vec<String>,
-    #[serde(default)]
-    pub voice: Voice,
-    #[serde(default)]
-    pub worldview: Worldview,
-    #[serde(default)]
-    pub positions: Vec<Position>,
-    #[serde(default)]
-    pub quotes: Vec<Quote>,
-    #[serde(default)]
-    pub blind_spots: Vec<String>,
-    #[serde(default)]
-    pub style: String,
-    #[serde(default)]
-    pub is_default: bool,
-}
+pub use crate::persona::Persona;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PersonaRef {
@@ -169,6 +97,8 @@ pub struct Bootstrap {
     pub model: String,
     pub mock: bool,
     pub version: String,
+    /// One message for each councillor file that could not be read.
+    pub persona_problems: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

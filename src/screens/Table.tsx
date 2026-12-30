@@ -88,6 +88,17 @@ export function Table({
           </div>
         </div>
 
+        {bootstrap.persona_problems.length > 0 ? (
+          <div role="alert" className="mt-6 border-l-2 border-dissent bg-dissent/5 px-4 py-3 text-[13.5px] text-dissent">
+            <p>Some councillor files could not be read. The rest of the council still works.</p>
+            <ul className="mt-1.5 list-disc pl-5">
+              {bootstrap.persona_problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_320px]">
           <div>
             <form onSubmit={submit} className="border border-line bg-surface p-5">
