@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 use tokio::task::AbortHandle;
 
 use crate::error::{AppResult, AppError};
-use crate::{db, gemini, secrets};
+use crate::{db, model, secrets};
 
 pub struct AppState {
     pub db: Mutex<Connection>,
@@ -31,7 +31,7 @@ impl AppState {
 
         let mut api_key = secrets::get(&data_dir);
         if api_key.is_none() && cfg!(debug_assertions) {
-            api_key = std::env::var("GEMINI_API_KEY")
+            api_key = std::env::var("DEEPSEEK_API_KEY")
                 .ok()
                 .filter(|key| !key.trim().is_empty());
         }
@@ -41,7 +41,7 @@ impl AppState {
             api_key: RwLock::new(api_key),
             running: Mutex::new(HashMap::new()),
             data_dir,
-            mock: gemini::mock_enabled(),
+            mock: model::mock_enabled(),
         })
     }
 }
